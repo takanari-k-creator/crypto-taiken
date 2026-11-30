@@ -44,8 +44,11 @@ input{font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:8
 input[type=number]{width:6em}
 label.fld{display:block;font-size:.88rem;color:var(--muted);margin-bottom:6px}
 .mono{font-family:ui-monospace,"Cascadia Mono",Consolas,monospace}
+/* 長い暗号文・鍵は3行までに縮め、クリックで全文を開く */
 code.blk{display:block;background:var(--code-bg);padding:6px 8px;border-radius:6px;white-space:pre-wrap;word-break:break-all;
-  font-family:ui-monospace,"Cascadia Mono",Consolas,monospace;font-size:.78rem;max-height:96px;overflow:auto;margin:4px 0}
+  font-family:ui-monospace,"Cascadia Mono",Consolas,monospace;font-size:.76rem;line-height:1.45;max-height:4.9em;overflow:hidden;margin:4px 0;cursor:pointer;position:relative}
+code.blk.open{max-height:none}
+code.blk:not(.open).long::after{content:"…クリックで全文";position:absolute;right:0;bottom:0;background:var(--code-bg);padding:0 6px;color:var(--muted);font-family:inherit}
 /* 暗号方式の切り替え */
 .modes{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0 14px}
 .mode{border:2px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--card);color:var(--text);text-align:left;font-weight:400}
@@ -68,15 +71,20 @@ code.blk{display:block;background:var(--code-bg);padding:6px 8px;border-radius:6
 .col.s{border-top-color:var(--me)} .col.e{border-top-color:var(--eve)} .col.r{border-top-color:var(--rcv)}
 .col.s h2{color:var(--me)} .col.e h2{color:var(--eve)} .col.r h2{color:var(--rcv)}
 .keybox{background:var(--bg);border-radius:10px;padding:10px;margin:8px 0}
-ul.list{list-style:none;margin:0;padding:0;max-height:420px;overflow:auto}
-ul.list li{border-bottom:1px solid var(--line);padding:8px 2px;font-size:.9rem;overflow-wrap:anywhere}
+ul.list{list-style:none;margin:0;padding:0}
+ul.list li{border-bottom:1px solid var(--line);padding:8px 4px;font-size:.9rem;overflow-wrap:anywhere}
 ul.list li:last-child{border-bottom:0}
+ul.list li.latest{background:var(--bg);border-radius:8px;border-bottom:0;margin-bottom:6px;padding:10px}
+ul.list li.old{opacity:.55;font-size:.85rem}
+ul.list li.off{display:none}
+.histlabel{font-size:.78rem;color:var(--muted);margin:6px 0 2px}
 .empty{color:var(--muted);font-size:.88rem;padding:6px 0}
 .tag{display:inline-block;font-size:.72rem;font-weight:700;padding:1px 8px;border-radius:999px;margin-right:4px}
 .tag.plain{background:var(--eve-soft);color:var(--eve)} .tag.caesar{background:var(--warn-soft);color:var(--warn)} .tag.rsa{background:var(--ok-soft);color:var(--ok)} .tag.key{background:var(--code-bg);color:var(--muted)}
 .big{font-weight:700;font-size:1rem}
 .okc{color:var(--ok);font-weight:700} .fail{color:var(--eve);font-weight:700}
-ol.brute{margin:6px 0;padding:6px 6px 6px 2.6em;max-height:260px;overflow:auto;background:var(--bg);border-radius:8px;font-size:.88rem}
+ol.brute{margin:6px 0;padding:6px 6px 6px 2.6em;background:var(--card);border:1px solid var(--line);border-radius:8px;font-size:.84rem;columns:2;column-gap:2.4em}
+ol.brute li{break-inside:avoid}
 /* 南京錠の流れ */
 .pkf-head,.pkf-step{display:grid;grid-template-columns:2.4em 1fr 1.2fr 1fr}
 .pkf-head div{padding:6px 8px;font-weight:700;font-size:.85rem;text-align:center;color:var(--muted)}
@@ -270,19 +278,39 @@ async function travel(from, to, icon, cap){
 }
 function setBusy(b){ S.busy = b; ['#btnSend', '#btnSendKey', '#btnGen'].forEach(id => { $(id).disabled = b; }); }
 
-/* リストの先頭に追加 */
-function add(listId, emptyId, html){
-  const li = document.createElement('li'); li.innerHTML = html;
-  $(listId).prepend(li); $(emptyId).hidden = true; return li;
+/* リストの先頭に追加（どの方式の記録かを覚えておき、今の方式の記録だけを表示する） */
+function add(listId, emptyId, html, mode = S.mode){
+  const li = document.createElement('li'); li.innerHTML = html; li.dataset.mode = mode;
+  $(listId).prepend(li);
+  markLong(li); refreshList(listId, emptyId);
+  return li;
 }
+// 今の方式の記録だけを表示し、いちばん新しいものを強調、古いものを薄くする
+function refreshList(listId, emptyId){
+  const items = [...$(listId).children];
+  let first = true;
+  items.forEach(li => {
+    const on = li.dataset.mode === S.mode;
+    li.classList.toggle('off', !on);
+    li.classList.toggle('latest', on && first);
+    li.classList.toggle('old', on && !first);
+    if(on) first = false;
+  });
+  $(emptyId).hidden = !first;
+}
+function refreshAll(){ [['#sList', '#sEmpty'], ['#eList', '#eEmpty'], ['#rList', '#rEmpty']].forEach(([l, e]) => refreshList(l, e)); }
+// 3行に収まらない長い文字列には「クリックで全文」を付ける
+function markLong(root){ root.querySelectorAll('code.blk').forEach(c => c.classList.toggle('long', c.scrollHeight > c.clientHeight + 2)); }
+document.addEventListener('click', e => { const c = e.target.closest('code.blk'); if(c) c.classList.toggle('open'); });
 const tagOf = m => `<span class="tag ${m}">${MODE[m]}</span>`;
 
 /* 盗聴者が盗んだ鍵 */
 function renderKeys(){
-  const k = [];
-  if(S.stolenShift !== null) k.push(`ずらす数（共通鍵）：<b class="mono">${S.stolenShift}</b> → ②のメッセージは全部読める！`);
-  if(S.stolenPub) k.push(`受信者の公開鍵（南京錠）：<code class="blk">${esc(short(S.stolenPub, 60))}</code>`);
-  $('#eKeys').innerHTML = k.length ? k.join('<br>') : 'まだありません';
+  let h = 'まだありません';
+  if(S.mode === 'plain') h = '暗号化されていないので、鍵がなくても読めます';
+  if(S.mode === 'caesar' && S.stolenShift !== null) h = `ずらす数（共通鍵）：<b class="mono">${S.stolenShift}</b> → ②のメッセージは全部読める！`;
+  if(S.mode === 'rsa' && S.stolenPub) h = `受信者の公開鍵（南京錠）<code class="blk">${esc(short(S.stolenPub, 60))}</code>秘密鍵（開ける鍵）は盗めていない`;
+  $('#eKeys').innerHTML = h;
 }
 
 /* 南京錠の流れ図を n 番目まで進める */
@@ -302,6 +330,8 @@ function setMode(m){
   $$('.mode').forEach(b => b.classList.toggle('sel', b.dataset.mode === m));
   $$('[data-for]').forEach(el => el.hidden = el.dataset.for !== m);
   $('#pkfCard').hidden = m !== 'rsa';
+  renderKeys(); refreshAll();
+  requestAnimationFrame(() => markLong(document));   // 表示されたあとで長さを測る
 }
 $$('.mode').forEach(b => b.onclick = () => setMode(b.dataset.mode));
 const demo = () => { $('#sDemo').textContent = caesar('あいうえお ABC', +$('#sKey').value || 0); };
@@ -324,7 +354,7 @@ $('#btnSend').onclick = async () => {
     body = b64(await crypto.subtle.encrypt(RSA, S.senderPub, te.encode(text)));
   }
   setBusy(true);
-  add('#sList', '#sEmpty', `${tagOf(m)}<div class="big">${esc(text)}</div>` + (body ? `<div class="note">実際に送ったデータ：</div><code class="blk">${esc(short(body, 120))}</code>` : ''));
+  add('#sList', '#sEmpty', `${tagOf(m)}<div class="big">${esc(text)}</div>` + (body ? `<div class="note">実際に送ったデータ：</div><code class="blk">${esc(body)}</code>` : ''), m);
   if(m === 'rsa') pkfStep(2);
   await travel('s', 'r', m === 'plain' ? '✉️' : m === 'caesar' ? '✉️🔐' : '📦🔒', '送信者 → 盗聴者 → 受信者');
 
@@ -336,8 +366,8 @@ $('#btnSend').onclick = async () => {
     if(S.stolenShift !== null) eh += `<div><span class="fail">盗んだ鍵（${S.stolenShift}）で解読：</span><span class="big">${esc(caesar(body, -S.stolenShift))}</span></div>`;
     eh += `<button class="b-eve sm" data-brute>総当たりで解読する</button><div data-out></div>`;
   }
-  if(m === 'rsa') eh += `<code class="blk">${esc(short(body, 120))}</code><button class="b-eve sm" data-open>盗んだ公開鍵で開けてみる</button><div data-out></div>`;
-  const eli = add('#eList', '#eEmpty', eh);
+  if(m === 'rsa') eh += `<code class="blk">${esc(body)}</code><button class="b-eve sm" data-open>盗んだ公開鍵で開けてみる</button><div data-out></div>`;
+  const eli = add('#eList', '#eEmpty', eh, m);
   const bb = eli.querySelector('[data-brute]');
   if(bb) bb.onclick = () => {
     const items = []; for(let k = 1; k <= 25; k++) items.push(`<li>${esc(caesar(body, -k))}</li>`);
@@ -361,10 +391,10 @@ $('#btnSend').onclick = async () => {
   if(m === 'rsa'){
     try{
       readText = td.decode(await crypto.subtle.decrypt(RSA, S.keyPair.privateKey, unb64(body)));
-      rh += `<div class="note">届いた暗号文：</div><code class="blk">${esc(short(body, 120))}</code><div>自分の秘密鍵で開ける → <span class="big">${esc(readText)}</span></div>`;
+      rh += `<div class="note">届いた暗号文：</div><code class="blk">${esc(body)}</code><div>自分の秘密鍵で開ける → <span class="big">${esc(readText)}</span></div>`;
     }catch(e){ rh += '<div class="fail">開けられませんでした（鍵ペアを作り直した？ もう一度公開鍵を送ろう）</div>'; readText = ''; }
   }
-  add('#rList', '#rEmpty', rh);
+  add('#rList', '#rEmpty', rh, m);
   if(m === 'rsa' && readText) pkfStep(3, readText);
   setBusy(false);
 };
@@ -375,12 +405,12 @@ $('#btnSendKey').onclick = async () => {
   const k = +$('#sKey').value;
   if(!(k >= 1 && k <= 25)){ alert('ずらす数は1〜25にしてください'); return; }
   setBusy(true);
-  add('#sList', '#sEmpty', `<span class="tag key">鍵</span>ずらす数「<b>${k}</b>」をチャットで送った`);
+  add('#sList', '#sEmpty', `<span class="tag key">鍵</span>ずらす数「<b>${k}</b>」をチャットで送った`, 'caesar');
   await travel('s', 'r', '🔑', '鍵（ずらす数）が通り道を通る……');
   S.stolenShift = k; renderKeys();
-  add('#eList', '#eEmpty', `<span class="tag key">鍵</span><span class="fail">🔑 ずらす数「${k}」を盗み取った！</span><div class="note">これからの②のメッセージは、総当たりしなくても全部読める。</div>`);
+  add('#eList', '#eEmpty', `<span class="tag key">鍵</span><span class="fail">🔑 ずらす数「${k}」を盗み取った！</span><div class="note">これからの②のメッセージは、総当たりしなくても全部読める。</div>`, 'caesar');
   $('#rKey').value = k;
-  add('#rList', '#rEmpty', `<span class="tag key">鍵</span>ずらす数「<b>${k}</b>」が届いた（自分の鍵に設定しました）`);
+  add('#rList', '#rEmpty', `<span class="tag key">鍵</span>ずらす数「<b>${k}</b>」が届いた（自分の鍵に設定しました）`, 'caesar');
   setBusy(false);
 };
 
@@ -396,14 +426,16 @@ $('#btnGen').onclick = async () => {
     $('#rKeys').innerHTML = `<b>🔓 公開鍵</b>（南京錠：誰に見られてもよい）全${pub.length}文字<code class="blk">${esc(pub)}</code>` +
       `<b>🔑 秘密鍵</b>（開ける鍵：このパソコンの中だけ）全${priv.length}文字<code class="blk">${esc(priv)}</code>` +
       `<div class="note">⚠️ 秘密鍵は、人に見せたり送ったりしてはいけません（学習のために表示しています）。秘密鍵が公開鍵より長いのは、鍵を作るのに使った<b>2つの大きな素数</b>などの秘密の数が入っているためです。</div>`;
-    add('#rList', '#rEmpty', '<span class="tag key">鍵</span>鍵ペアを作り、<b>公開鍵だけ</b>を送った（秘密鍵は送っていない）');
+    markLong($('#rKeys'));
+    add('#rList', '#rEmpty', '<span class="tag key">鍵</span>鍵ペアを作り、<b>公開鍵だけ</b>を送った（秘密鍵は送っていない）', 'rsa');
     pkfStep(1);
     await travel('r', 's', '🔓', '公開鍵（開いた南京錠）が、受信者 → 盗聴者 → 送信者へ');
     S.stolenPub = pub; renderKeys();
-    add('#eList', '#eEmpty', `<span class="tag key">鍵</span><span class="fail">🔓 受信者の公開鍵をコピーした</span><div class="note">でも、秘密鍵（開ける鍵）は通り道を一度も通っていない。</div>`);
+    add('#eList', '#eEmpty', `<span class="tag key">鍵</span><span class="fail">🔓 受信者の公開鍵をコピーした</span><div class="note">でも、秘密鍵（開ける鍵）は通り道を一度も通っていない。</div>`, 'rsa');
     S.senderPub = await crypto.subtle.importKey('spki', unb64(pub), RSA, false, ['encrypt']);
-    $('#sPub').innerHTML = `<span class="okc">受け取りました</span><code class="blk">${esc(short(pub, 60))}</code>③で送ると、この南京錠で鍵をかけます。`;
-    add('#sList', '#sEmpty', '<span class="tag key">鍵</span>受信者の公開鍵（開いた南京錠）を受け取った');
+    $('#sPub').innerHTML = `<span class="okc">受け取りました</span><code class="blk">${esc(pub)}</code>③で送ると、この南京錠で鍵をかけます。`;
+    markLong($('#sPub')); markLong($('#eKeys'));
+    add('#sList', '#sEmpty', '<span class="tag key">鍵</span>受信者の公開鍵（開いた南京錠）を受け取った', 'rsa');
     $('#btnGen').textContent = '🔑 鍵ペアを作り直して公開鍵を送り直す';
   }catch(e){ $('#rKeys').textContent = '鍵ペアを作れませんでした（https:// のURLで開いてください）'; }
   setBusy(false);
